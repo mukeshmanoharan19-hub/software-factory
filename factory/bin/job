@@ -10,7 +10,8 @@ Usage:
   job queue                      what /factory run should do with each labeled issue
   job create <issue>             new job for an open `factory` issue; prints the job id
   job advance <job> <stage>      move a job to <stage>, or refuse
-  job merge <job>                APPROVE → sync with the base branch, gate, merge the PR
+  job approve <job>              you approved it: needs-human → merging, then merge
+  job merge <job>                resume an approved merge: sync with the base branch, gate, merge the PR
   job feedback <job>             needs-human → build, with your feedback (stdin) as feedback-<k>.md
   job reject <job>               needs-info or needs-human → rejected, with your reason (stdin) as rejection.md
   job agents <job> <json>        record the routed agent set (called by factory/bin/route)
@@ -45,9 +46,9 @@ TRANSITIONS = {
     "build": {"gate", "needs-human"},
     "gate": {"review", "build", "needs-human"},
     "review": {"approve", "build", "needs-human"},
-    "approve": {"merging", "needs-human"},
+    "approve": {"needs-human"},  # only a person's approval leads to merging
     "merging": {"needs-human"},
-    "needs-human": {"build", "rejected"},
+    "needs-human": {"build", "merging", "rejected"},
 }
 TERMINAL = {"merged", "rejected"}
 # Any unfinished job can move to merged once its PR is merged on GitHub,
@@ -475,9 +476,21 @@ def advance(job, stage):
                 next_round(job)
 
     elif old == "approve":
-        want = "APPROVE" if stage == "merging" else "ESCALATE"
         line = first_line(d / "decision.md")
-        require(line == want, f"decision.md starts with {line!r}, not {want}")
+        require(line in {"APPROVE", "ESCALATE"}, f"decision.md starts with {line!r}, not APPROVE or ESCALATE")
+
+    elif old == "needs-human" and stage == "merging":
+        approval = d / "approval.md"
+        require(approval.exists() and approval.stat().st_mtime > (d / "decision.md").stat().st_mtime,
+                "use `job approve` once the user approves the job")
+        require(job["pr"], "the job has no PR to merge")
+        require(not git(job, "status", "--porcelain").stdout.strip(), "the worktree has uncommitted changes")
+        git(job, "fetch", "origin", BASE, job["branch"])
+        # A failed merge can leave a sync with the base unpushed; anything else must be on the PR.
+        unseen = git(job, "rev-list", "--count", "--no-merges", "HEAD",
+                     f"^origin/{job['branch']}", f"^origin/{BASE}").stdout.strip()
+        require(unseen == "0", f"{job['branch']} has {unseen} commits that aren't on the PR")
+        label("issue", job["issue"], remove=LABELS["needs_human"])
 
     elif old == "needs-human":
         feedback = sorted(d.glob("feedback-*.md"))
@@ -568,7 +581,7 @@ def cmd_queue():
             else:
                 other_rows.append(("wait", n, j["id"], j["stage"], "waiting for the author"))
         elif j["stage"] == "needs-human":
-            other_rows.append(("wait", n, j["id"], j["stage"], f"merge PR #{j['pr']}, or give feedback"
+            other_rows.append(("wait", n, j["id"], j["stage"], f"review PR #{j['pr']}, then approve or give feedback"
                                if j["pr"] else "give feedback"))
         elif j["stage"] == "rejected":
             other_rows.append(("skip", n, j["id"], j["stage"], f"rejected; delete factory/jobs/{j['id']} to retry"))
@@ -594,10 +607,8 @@ def cmd_queue():
 
 def cmd_merge(job):
     sync(job)
-    if job["stage"] == "approve":
-        save(advance(job, "merging"))
     if job["stage"] != "merging":
-        die(f"{job['id']} is in {job['stage']}, not approve or merging")
+        die(f"{job['id']} is in {job['stage']}, not merging; a person approves it with `job approve`")
     if job["pr"] and pr_state(job) == "MERGED":
         save(advance(sync(job), "merged"))
         print(f"{job['id']}: merged PR #{job['pr']}")
@@ -628,6 +639,19 @@ def cmd_merge(job):
     run(["git", "push", "origin", "--delete", job["branch"]], check=False)
     save(advance(sync(job), "merged"))
     print(f"{job['id']}: merged PR #{job['pr']}")
+
+
+def cmd_approve(job):
+    if job["stage"] != "needs-human":
+        die(f"{job['id']} is in {job['stage']}, not needs-human")
+    approval = job_dir(job["id"]) / "approval.md"
+    approval.write_text(f"APPROVED\n\nBy @{operator()} at {now()}, PR #{job['pr']}, round {job['round']}.\n")
+    try:
+        save(advance(sync(job), "merging"))
+    except Refused:
+        approval.unlink()  # a refused approval must not count later
+        raise
+    cmd_merge(job)
 
 
 def cmd_feedback(job, text):
@@ -693,6 +717,8 @@ def main(argv):
             job = advance(sync(resolve(args[0])), args[1])
             save(sync(job))
             print(f"{job['id']}: {job['stage']} (round {job['round']})")
+        elif cmd == "approve" and len(args) == 1:
+            cmd_approve(resolve(args[0]))
         elif cmd == "merge" and len(args) == 1:
             cmd_merge(resolve(args[0]))
         elif cmd == "feedback" and len(args) == 1:

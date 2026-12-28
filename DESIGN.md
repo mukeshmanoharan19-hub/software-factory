@@ -24,7 +24,7 @@ skim a job on the dashboard and read the detail only where it matters.
 | State | `factory/jobs/<job-id>/` | `job.json` plus every agent's file. Gitignored, local to the machine running the factory. |
 | Spine | `factory/bin/job`, `gate`, `route` | Deterministic. `job` is the only writer of `job.json` and refuses illegal moves. |
 | Checks | `factory/checks.sh` | The repo's test, lint, typecheck and build commands. The only repo-specific script. |
-| Exit | the PR | Every job ends as a PR that closes its issue. Merging it is the approval. |
+| Exit | the PR | Every job ends as a PR that closes its issue. It merges only after you approve it. |
 
 ## Pipeline
 
@@ -36,8 +36,8 @@ spec-writer (opus) → spec.md
 builder            → commits; first round pushes + opens draft PR "Closes #<n>"
 gate (script)      → checks.sh; FAIL → builder gets the log, no reviewers spawned
 reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers (max rounds)
-approver (opus)    → APPROVE: sync origin/main, gate, gh pr merge
-                     ESCALATE: PR ready, decision as PR comment, label factory:needs-human
+approver (opus)    → recommendation: PR ready, decision as PR comment, label factory:needs-human
+you                → approve: sync origin/main, gate, gh pr merge
 ```
 
 `stage` in `job.json` is one of `intake`, `needs-info`, `spec`, `build`,
@@ -102,10 +102,12 @@ protection, required checks and the PR history all apply, and your main
 checkout is never touched. Before merging, the branch is synced with `main` and
 gated again, because another job may have merged since it was tested.
 
-**You approve by merging.** The approver merges what it would merge itself and
-escalates the rest with a specific question. An escalated PR is ready for
-review and its issue is labeled `factory:needs-human`. Merge it to approve, or
-tell the factory what to change with `/factory <anything>`: your words go to
+**You approve every merge.** The approver checks the PR and recommends; it can't
+merge. Every finished job stops at `needs-human`, with its PR ready for review
+and its branch checked out in the job's worktree. `/factory approve <n>` records
+your approval in `approval.md`, then syncs, gates and merges. The script has no
+path from the approver to a merge, and a failed merge needs a new approval.
+Merging the PR on GitHub also counts, without the final sync and gate. Or tell the factory what to change with `/factory <anything>`: your words go to
 the builder as `feedback-<k>.md` and the job runs another round. To drop a
 job that waits on you or on its author, tell the factory to reject it: the
 reason goes on the issue, its PR closes, and the job moves to Done.
@@ -131,7 +133,7 @@ break this.
 - Issue text reaches agents as quoted data in `issue.md`, with comments only
   from the issue's author and the factory's operator. It is never part of a
   prompt. Intake, which reads it first, has no shell.
-- Agents push only `factory/*` branches. Only `factory/bin/job merge` merges,
-  through `gh pr merge`. The factory never deploys.
+- Agents push only `factory/*` branches. Only `factory/bin/job` merges,
+  after you approve, through `gh pr merge`. The factory never deploys.
 - One PR per issue; at most `max_rounds` build rounds per job before a human
   is asked.

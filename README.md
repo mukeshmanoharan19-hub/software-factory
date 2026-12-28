@@ -3,8 +3,8 @@
 A software factory that works through your GitHub issues. Label an issue
 `factory`, run `/factory run`, and agents decide whether it's worth building,
 write a spec, build it, test it with your own checks, review it, and open a
-pull request that closes the issue. The approver merges what it's sure of and
-hands you the rest.
+pull request that closes the issue. Nothing merges until you
+approve it.
 
 ## Install
 
@@ -43,8 +43,11 @@ gate (script) ─FAIL──┤  factory/checks.sh; no reviewer runs on a failing
         ▼ PASS       │
 reviewers ─CHANGES───┘  code (haiku | sonnet), + ux & ui on UI changes, + security
         ▼ all PASS
-approver (opus) ── APPROVE  → sync with main, gate again, gh pr merge
-                └─ ESCALATE → PR ready for you, issue labeled factory:needs-human
+approver (opus) → recommendation, PR ready for you, issue labeled factory:needs-human
+        ▼
+you ── approve  → sync with main, gate again, gh pr merge
+    ├─ feedback → back to the builder
+    └─ reject   → PR closed
 ```
 
 One Claude Code session orchestrates every job, `concurrency` at a time
@@ -56,11 +59,15 @@ One Claude Code session orchestrates every job, `concurrency` at a time
 ```
 /factory run          drain the queue: every open `factory` issue, `concurrency` at a time; also resumes
 /factory run <n>      one issue now
+/factory approve <n>  approve issue n's PR and merge it
 /factory <anything>   talk to the factory: ask about jobs, give feedback, file a feature
 ```
 
-You approve by merging the PR on GitHub. To change an escalated PR, tell the
-factory what you want with `/factory`. To drop a job that waits on you or on
+Every finished job waits for you. Review its PR, or try the branch in
+`.worktrees/<job-id>`, where it is checked out. `/factory approve <n>` syncs it
+with `main`, runs the checks again and merges it. You can also merge the PR on
+GitHub, which skips that last sync and check. To change a PR, tell the factory
+what you want with `/factory`. To drop a job that waits on you or on
 its author, tell the factory to reject it.
 
 ## What's in here
@@ -76,7 +83,7 @@ its author, tell the factory to reject it.
     reviewer-security.md      opus     only when intake flags `security`
     reviewer-ux.md            sonnet   only when intake flags `ui`
     reviewer-ui.md            haiku    only when intake flags `ui`
-    approver.md               opus     APPROVE or ESCALATE
+    approver.md               opus     checks the PR and recommends; you approve
 factory/
   config.json                 concurrency, rounds, labels, routing, protected paths, prices
   checks.sh                   your repo's checks (the installer fills it in)
@@ -109,6 +116,8 @@ you're billed.
 
 ## The example jobs
 
+These ran when the approver could still merge on its own.
+
 They come from a test run on a small private calculator repo, with
 `concurrency: 2` and every agent on Haiku to keep it cheap.
 
@@ -124,12 +133,12 @@ They come from a test run on a small private calculator repo, with
 
 ## Cost and safety
 
-- It opens and merges real PRs and runs on your Claude plan. Start with
+- It opens real PRs, merges the ones you approve, and runs on your Claude plan. Start with
   `concurrency: 1` and read every PR until you trust it.
 - Intake runs on Fable once per issue. Depending on your plan, Fable can bill
   to usage credits rather than your plan's included usage.
 - Only issues labeled `factory` run, and only people with triage or write
   access can add labels. Issue text reaches the agents as quoted data, never
   as their instructions.
-- The factory pushes only `factory/*` branches, merges only through
-  `gh pr merge`, and never deploys.
+- The factory pushes only `factory/*` branches, merges only what you
+  approve, through `gh pr merge`, and never deploys.
