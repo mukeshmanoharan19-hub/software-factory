@@ -13,7 +13,7 @@ Open Claude Code in your project and paste:
 ```text
 Install this software factory in this project from the reference repository:
 
-<url of this repository>
+https://github.com/mukeshmanoharan19-hub/software-factory
 ```
 
 Your agent reads [`INSTALL.md`](INSTALL.md), copies the skill, agents, scripts

@@ -47,7 +47,7 @@ factory/dashboard.html
 ```
 
 ```bash
-SRC=<raw base URL for the source repository, built as described above>
+SRC=https://raw.githubusercontent.com/mukeshmanoharan19-hub/software-factory/main
 for f in <the paths above>; do
   mkdir -p "$(dirname "$f")" && curl -fsSL "$SRC/$f" -o "$f"
 done
