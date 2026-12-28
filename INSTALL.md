@@ -92,7 +92,7 @@ replies:
 - `reviewer-ui.md`: where the design tokens, theme and shared components live.
 - `reviewer-ux.md`: the kinds of users the app has.
 - `approver.md`: what a human must always see in this project, added to the
-  ESCALATE list.
+  list of things to point out.
 - `intake.md`: one line under **Decide** saying what the project is for, so
   intake can tell what belongs.
 
@@ -166,9 +166,9 @@ Then tell the user, in a few lines:
 
 - Label one or two small issues `factory`, then run `/factory run` in Claude
   Code from the project root.
-- Every job ends as a PR. The approver merges what it approves; the rest wait
-  labeled `factory:needs-human`. Approve one by merging it on GitHub, or tell
-  the factory what to change with `/factory <anything>`.
+- Every job ends as a PR. Each one waits, labeled
+  `factory:needs-human`, until they approve it with `/factory approve <n>`,
+  which merges it, or say what to change with `/factory <anything>`.
 - Intake runs on Fable, once per issue. Depending on their plan, Fable can
   bill to usage credits rather than the plan's included usage.
 - To start carefully, set `concurrency` to 1 in `factory/config.json` and read
